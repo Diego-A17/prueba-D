@@ -1,0 +1,169 @@
+-- =====================================================================
+-- MODELAMIENTO DE BASES DE DATOS - SCRIPT SQL SERVER (T-SQL)
+-- Basado en los conceptos de las fuentes:
+--   * Relaciones 1:N (Cliente-Pedido, Usuario-Prestamo, Autor-Libro)
+--   * Relaciones N:M con tabla intermedia (Estudiante-Curso -> Matricula)
+--   * Entidad debil con clave compuesta (Pedido -> DetallePedido)
+--   * Relacion recursiva (Empleado: 1 jefe -> N empleados)
+--   * Prevencion de redundancia (sin columnas calculadas almacenadas)
+-- =====================================================================
+
+IF DB_ID(N'ModeladoBD_ELP') IS NULL
+BEGIN
+    CREATE DATABASE ModeladoBD_ELP;
+END
+GO
+
+USE ModeladoBD_ELP;
+GO
+
+-- 1. Relacion recursiva: Empleado (1 jefe -> N empleados)
+CREATE TABLE Empleado (
+    id_empleado      INT IDENTITY(1,1) NOT NULL,
+    nombre           VARCHAR(100)      NOT NULL,
+    apellido         VARCHAR(100)      NOT NULL,
+    cargo            VARCHAR(80)       NOT NULL,
+    id_jefe          INT               NULL, -- Relacion recursiva opcional (NULL para direccion)
+    CONSTRAINT PK_Empleado PRIMARY KEY (id_empleado),
+    CONSTRAINT FK_Empleado_Jefe FOREIGN KEY (id_jefe)
+        REFERENCES Empleado (id_empleado)
+        ON DELETE NO ACTION
+        ON UPDATE NO ACTION
+);
+GO
+
+-- 2. Modulo Biblioteca: Autor, Libro, Usuario, Prestamo (1:N)
+CREATE TABLE Autor (
+    id_autor         INT IDENTITY(1,1) NOT NULL,
+    nombre           VARCHAR(120)      NOT NULL,
+    nacionalidad     VARCHAR(80)       NULL,
+    CONSTRAINT PK_Autor PRIMARY KEY (id_autor)
+);
+GO
+
+CREATE TABLE Libro (
+    id_libro         INT IDENTITY(1,1) NOT NULL,
+    titulo           VARCHAR(200)      NOT NULL,
+    isbn             VARCHAR(20)       NOT NULL,
+    fecha_publicacion DATE             NULL,
+    numero_paginas   INT               NOT NULL,
+    editorial        VARCHAR(120)      NULL,
+    id_autor         INT               NOT NULL,
+    CONSTRAINT PK_Libro PRIMARY KEY (id_libro),
+    CONSTRAINT UQ_Libro_ISBN UNIQUE (isbn),
+    CONSTRAINT CK_Libro_Paginas CHECK (numero_paginas > 0),
+    CONSTRAINT FK_Libro_Autor FOREIGN KEY (id_autor)
+        REFERENCES Autor (id_autor)
+);
+GO
+
+CREATE TABLE Usuario (
+    id_usuario       INT IDENTITY(1,1) NOT NULL,
+    nombre           VARCHAR(100)      NOT NULL,
+    apellido         VARCHAR(100)      NOT NULL,
+    direccion        VARCHAR(200)      NULL,
+    telefono         VARCHAR(25)       NULL,
+    CONSTRAINT PK_Usuario PRIMARY KEY (id_usuario)
+);
+GO
+
+CREATE TABLE Prestamo (
+    id_prestamo      INT IDENTITY(1,1) NOT NULL,
+    id_usuario       INT               NOT NULL,
+    id_libro         INT               NOT NULL,
+    fecha_prestamo   DATE              NOT NULL DEFAULT CAST(GETDATE() AS DATE),
+    fecha_devolucion DATE              NULL,
+    CONSTRAINT PK_Prestamo PRIMARY KEY (id_prestamo),
+    CONSTRAINT FK_Prestamo_Usuario FOREIGN KEY (id_usuario)
+        REFERENCES Usuario (id_usuario),
+    CONSTRAINT FK_Prestamo_Libro FOREIGN KEY (id_libro)
+        REFERENCES Libro (id_libro)
+);
+GO
+
+-- 3. Modulo Academico: Estudiante, Curso, Matricula (N:M resuelta)
+CREATE TABLE Estudiante (
+    id_estudiante     BIGINT IDENTITY(1,1) NOT NULL,
+    codigo            VARCHAR(30)          NOT NULL,
+    nombre            VARCHAR(100)         NOT NULL,
+    apellido          VARCHAR(100)         NOT NULL,
+    fecha_nacimiento  DATE                 NULL,
+    email             VARCHAR(150)         NOT NULL,
+    telefono          VARCHAR(25)          NULL,
+    direccion         VARCHAR(200)         NULL,
+    carrera           VARCHAR(120)         NULL,
+    fecha_alta        DATE                 NOT NULL DEFAULT CAST(GETDATE() AS DATE),
+    CONSTRAINT PK_Estudiante PRIMARY KEY (id_estudiante),
+    CONSTRAINT UQ_Estudiante_Codigo UNIQUE (codigo),
+    CONSTRAINT UQ_Estudiante_Email UNIQUE (email)
+);
+GO
+
+CREATE TABLE Curso (
+    id_curso          BIGINT IDENTITY(1,1) NOT NULL,
+    codigo            VARCHAR(30)          NOT NULL,
+    nombre_curso      VARCHAR(150)         NOT NULL,
+    descripcion       VARCHAR(300)         NULL,
+    creditos          SMALLINT             NOT NULL,
+    departamento      VARCHAR(100)         NULL,
+    periodo           VARCHAR(30)          NULL,
+    CONSTRAINT PK_Curso PRIMARY KEY (id_curso),
+    CONSTRAINT UQ_Curso_Codigo UNIQUE (codigo),
+    CONSTRAINT CK_Curso_Creditos CHECK (creditos > 0)
+);
+GO
+
+CREATE TABLE Matricula (
+    id_matricula      BIGINT IDENTITY(1,1) NOT NULL,
+    id_estudiante     BIGINT               NOT NULL,
+    id_curso          BIGINT               NOT NULL,
+    fecha_matricula   DATE                 NOT NULL DEFAULT CAST(GETDATE() AS DATE),
+    calificacion      DECIMAL(4,2)         NULL,
+    estado            VARCHAR(30)          NULL,
+    CONSTRAINT PK_Matricula PRIMARY KEY (id_matricula),
+    CONSTRAINT UQ_Matricula_Estudiante_Curso UNIQUE (id_estudiante, id_curso),
+    CONSTRAINT FK_Matricula_Estudiante FOREIGN KEY (id_estudiante)
+        REFERENCES Estudiante (id_estudiante),
+    CONSTRAINT FK_Matricula_Curso FOREIGN KEY (id_curso)
+        REFERENCES Curso (id_curso)
+);
+GO
+
+-- 4. Modulo Ventas/Pedidos: Cliente, Pedido (1:N) y DetallePedido (Entidad debil)
+CREATE TABLE Cliente (
+    id_cliente        BIGINT IDENTITY(1,1) NOT NULL,
+    nombre            VARCHAR(150)         NOT NULL,
+    direccion         VARCHAR(200)         NULL,
+    telefono          VARCHAR(25)          NULL,
+    email             VARCHAR(150)         NULL,
+    fecha_registro    DATETIME2            NOT NULL DEFAULT SYSDATETIME(),
+    CONSTRAINT PK_Cliente PRIMARY KEY (id_cliente)
+);
+GO
+
+CREATE TABLE Pedido (
+    id_pedido         BIGINT IDENTITY(1,1) NOT NULL,
+    id_cliente        BIGINT               NOT NULL,
+    fecha_pedido      DATE                 NOT NULL DEFAULT CAST(GETDATE() AS DATE),
+    estado            VARCHAR(40)          NOT NULL,
+    CONSTRAINT PK_Pedido PRIMARY KEY (id_pedido),
+    CONSTRAINT FK_Pedido_Cliente FOREIGN KEY (id_cliente)
+        REFERENCES Cliente (id_cliente)
+);
+GO
+
+-- Entidad debil: clave primaria compuesta (id_pedido + numero_linea)
+CREATE TABLE DetallePedido (
+    id_pedido         BIGINT               NOT NULL,
+    numero_linea      INT                  NOT NULL,
+    producto          VARCHAR(150)         NOT NULL,
+    cantidad          INT                  NOT NULL,
+    precio            DECIMAL(12,2)        NOT NULL,
+    CONSTRAINT PK_DetallePedido PRIMARY KEY (id_pedido, numero_linea),
+    CONSTRAINT CK_DetallePedido_Cantidad CHECK (cantidad > 0),
+    CONSTRAINT CK_DetallePedido_Precio CHECK (precio >= 0),
+    CONSTRAINT FK_DetallePedido_Pedido FOREIGN KEY (id_pedido)
+        REFERENCES Pedido (id_pedido)
+        ON DELETE CASCADE
+);
+GO
